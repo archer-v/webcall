@@ -100,7 +100,7 @@ wait_until_stopped() {
 
 start() {
 	ensure_dirs
-	start_service api "cd '$ROOT_DIR/apps/api' && ADDR='$API_ADDR' LIVEKIT_URL='${LIVEKIT_URL:-ws://localhost:7880}' LIVEKIT_API_KEY='${LIVEKIT_API_KEY:-devkey}' LIVEKIT_API_SECRET='${LIVEKIT_API_SECRET:-devsecret}' go run ./cmd/api"
+	start_service api "cd '$ROOT_DIR/apps/api' && ADDR='$API_ADDR' LIVEKIT_URL='${LIVEKIT_URL:-ws://localhost:7880}' LIVEKIT_API_KEY='${LIVEKIT_API_KEY:-devkey}' LIVEKIT_API_SECRET='${LIVEKIT_API_SECRET:-devsecretdevsecretdevsecretdevsecret}' go run ./cmd/api"
 	start_service web "cd '$ROOT_DIR' && VITE_API_TARGET='$API_URL' npm --workspace apps/web run dev -- --port '$WEB_PORT'"
 	printf "\nweb: %s\napi: %s\n" "http://localhost:$WEB_PORT/" "$API_URL"
 }

@@ -13,7 +13,7 @@ services:
   redis:
     image: redis:7-alpine
     ports:
-      - "6379:6379"
+      - "6380:6379"
 
   livekit:
     image: livekit/livekit-server:v1.8
@@ -21,7 +21,7 @@ services:
     ports:
       - "7880:7880"
       - "7881:7881"
-      - "50000-50100:50000-50100/udp"
+      - "55000-55100:55000-55100/udp"
     volumes:
       - ./livekit/livekit.yaml:/etc/livekit.yaml:ro
 

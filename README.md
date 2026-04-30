@@ -50,6 +50,8 @@ Start local infrastructure:
 docker compose -f deploy/docker-compose.yml up
 ```
 
+Redis is exposed on host port `6380` to avoid colliding with a locally installed Redis. Containers still reach it as `redis:6379`.
+
 ## Current Demo
 
 - Anonymous session creation.
@@ -63,5 +65,5 @@ docker compose -f deploy/docker-compose.yml up
 For local media calls, start LiveKit from `deploy/docker-compose.yml` and run the API with matching development credentials:
 
 ```sh
-LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=devsecret npm run dev:restart
+LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=devsecretdevsecretdevsecretdevsecret npm run dev:restart
 ```
