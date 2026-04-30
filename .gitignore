@@ -4,3 +4,4 @@ dist/
 .codex
 .env
 .env.*
+.dev/

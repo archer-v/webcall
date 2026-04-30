@@ -7,12 +7,33 @@ Browser-first voice and video calling app. The current repository contains the f
 Start the API:
 
 ```sh
-./scripts/dev-api.sh
+npm run dev:start
 ```
 
-Start the web app:
+Stop the dev environment:
 
 ```sh
+npm run dev:stop
+```
+
+Restart the dev environment:
+
+```sh
+npm run dev:restart
+```
+
+Check status:
+
+```sh
+npm run dev:status
+```
+
+The dev manager stores PID and log files under `.dev/` and stops full process groups, including child processes created by `go run` and Vite.
+
+You can still run services manually when needed:
+
+```sh
+./scripts/dev-api.sh
 npm run dev:web
 ```
 
@@ -42,5 +63,5 @@ docker compose -f deploy/docker-compose.yml up
 For local media calls, start LiveKit from `deploy/docker-compose.yml` and run the API with matching development credentials:
 
 ```sh
-LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=devsecret ./scripts/dev-api.sh
+LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=devsecret npm run dev:restart
 ```
