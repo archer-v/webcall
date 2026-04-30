@@ -15,7 +15,12 @@ func main() {
 	logger := slog.New(slog.NewTextHandler(os.Stdout, nil))
 	store := service.NewMemoryStore()
 	hub := realtime.NewHub()
-	calls := service.NewCallService(store, hub)
+	tokens := service.NewLiveKitTokenIssuer(service.LiveKitConfig{
+		URL:       env("LIVEKIT_URL", "ws://localhost:7880"),
+		APIKey:    env("LIVEKIT_API_KEY", "devkey"),
+		APISecret: env("LIVEKIT_API_SECRET", "devsecret"),
+	})
+	calls := service.NewCallService(store, hub, tokens)
 
 	server := &http.Server{
 		Addr:              env("ADDR", ":8080"),

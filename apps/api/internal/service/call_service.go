@@ -8,15 +8,21 @@ import (
 	"webcall/apps/api/internal/realtime"
 )
 
-var ErrUserUnavailable = errors.New("user unavailable")
+var (
+	ErrUserUnavailable = errors.New("user unavailable")
+	ErrCallNotFound    = errors.New("call not found")
+	ErrCallForbidden   = errors.New("call forbidden")
+	ErrCallNotRinging  = errors.New("call not ringing")
+)
 
 type CallService struct {
-	store *MemoryStore
-	hub   *realtime.Hub
+	store  *MemoryStore
+	hub    *realtime.Hub
+	tokens TokenIssuer
 }
 
-func NewCallService(store *MemoryStore, hub *realtime.Hub) *CallService {
-	return &CallService{store: store, hub: hub}
+func NewCallService(store *MemoryStore, hub *realtime.Hub, tokens TokenIssuer) *CallService {
+	return &CallService{store: store, hub: hub, tokens: tokens}
 }
 
 func (s *CallService) CreateCall(caller domain.User, target string) (domain.Call, error) {
@@ -44,4 +50,42 @@ func (s *CallService) CreateCall(caller domain.User, target string) (domain.Call
 		},
 	})
 	return call, nil
+}
+
+func (s *CallService) AcceptCall(callee domain.User, callID string) (domain.RoomCredentials, error) {
+	call, ok := s.store.CallByID(callID)
+	if !ok {
+		return domain.RoomCredentials{}, ErrCallNotFound
+	}
+	if call.CalleeID != callee.ID {
+		return domain.RoomCredentials{}, ErrCallForbidden
+	}
+	if call.Status != domain.CallStatusRinging {
+		return domain.RoomCredentials{}, ErrCallNotRinging
+	}
+
+	caller, ok := s.store.UserByID(call.CallerID)
+	if !ok || !s.hub.IsOnline(caller.ID) {
+		return domain.RoomCredentials{}, ErrUserUnavailable
+	}
+
+	callerCredentials, err := s.tokens.IssueRoomCredentials(call.RoomID, caller)
+	if err != nil {
+		return domain.RoomCredentials{}, err
+	}
+	calleeCredentials, err := s.tokens.IssueRoomCredentials(call.RoomID, callee)
+	if err != nil {
+		return domain.RoomCredentials{}, err
+	}
+
+	call.Status = domain.CallStatusAccepted
+	s.store.UpdateCall(call)
+	s.hub.Send(caller.ID, domain.Event{
+		Type: "call.accepted",
+		Data: map[string]any{
+			"callId": call.ID,
+			"room":   callerCredentials,
+		},
+	})
+	return calleeCredentials, nil
 }

@@ -9,6 +9,6 @@
     "dev:web": "npm --workspace apps/web run dev",
     "build:web": "npm --workspace apps/web run build",
     "test:web": "npm --workspace apps/web run test",
-    "test:api": "go test ./apps/api/..."
+    "test:api": "cd apps/api && go test ./..."
   }
 }

@@ -36,5 +36,11 @@ docker compose -f deploy/docker-compose.yml up
 - WebSocket presence connection.
 - Call request API by target numeric ID or email.
 - Incoming call event delivery when the callee is online.
+- Accept call flow with LiveKit room token issuing.
+- Browser connection to LiveKit through `livekit-client`.
 
-Real audio/video transport through LiveKit is planned for the next development block.
+For local media calls, start LiveKit from `deploy/docker-compose.yml` and run the API with matching development credentials:
+
+```sh
+LIVEKIT_URL=ws://localhost:7880 LIVEKIT_API_KEY=devkey LIVEKIT_API_SECRET=devsecret ./scripts/dev-api.sh
+```

@@ -89,6 +89,45 @@ p {
   letter-spacing: 0;
 }
 
+.incoming {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  padding: 16px;
+  border: 1px solid #f0c46f;
+  border-radius: 8px;
+  background: #fff8e8;
+}
+
+.incoming div {
+  display: grid;
+  gap: 4px;
+}
+
+.incoming span {
+  color: #7c641f;
+}
+
+.incoming strong {
+  font-size: 22px;
+}
+
+.incoming button,
+.controls button {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  border: 0;
+  border-radius: 8px;
+  padding: 12px 16px;
+  color: #ffffff;
+  background: #147461;
+  cursor: pointer;
+}
+
 .callbar {
   display: grid;
   grid-template-columns: 1fr auto;
@@ -129,6 +168,8 @@ p {
 }
 
 .video-tile {
+  position: relative;
+  overflow: hidden;
   aspect-ratio: 16 / 10;
   display: grid;
   place-items: center;
@@ -139,8 +180,64 @@ p {
   background: #20283a;
 }
 
+.video-tile video,
+.video-tile audio {
+  width: 100%;
+  height: 100%;
+}
+
+.video-tile video {
+  object-fit: cover;
+}
+
+.video-tile > span {
+  position: absolute;
+  left: 12px;
+  bottom: 12px;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 7px 10px;
+  border-radius: 8px;
+  background: rgba(18, 25, 38, 0.74);
+}
+
 .video-tile.remote {
   background: #32465f;
+}
+
+.controls {
+  margin-top: 16px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+}
+
+.controls button {
+  background: #b64242;
+}
+
+.controls button:disabled {
+  background: #aeb8c8;
+  cursor: default;
+}
+
+.call-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 116px;
+  color: #657189;
+}
+
+.call-state.active {
+  color: #0d6b4f;
+}
+
+.error {
+  margin-top: 12px;
+  color: #a93737;
 }
 
 .events {
@@ -177,7 +274,11 @@ p {
   }
 
   .callbar,
-  .stage {
+  .stage,
+  .incoming,
+  .controls {
     grid-template-columns: 1fr;
+    align-items: stretch;
+    flex-direction: column;
   }
 }

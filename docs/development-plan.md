@@ -12,11 +12,13 @@
 
 ## Block 2: LiveKit Integration
 
-- Add LiveKit server SDK to Go backend.
-- Create rooms through backend call service.
-- Issue short-lived room tokens.
+- Add LiveKit token issuing to Go backend.
+- Issue short-lived room tokens after callee accepts a call.
+- Send caller credentials through realtime `call.accepted`.
 - Connect browser clients through LiveKit JS SDK.
-- Add audio/video controls and device selection.
+- Add basic audio/video publish and remote track rendering.
+
+Status: initial implementation is in place. Remaining work in this block is better device handling, reject/hangup propagation, and UI polish around browser media permissions.
 
 ## Block 3: Persistence and Redis Presence
 

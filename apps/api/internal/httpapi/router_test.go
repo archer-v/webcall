@@ -7,6 +7,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
+	"webcall/apps/api/internal/domain"
 	"webcall/apps/api/internal/realtime"
 	"webcall/apps/api/internal/service"
 )
@@ -14,7 +15,13 @@ import (
 func testServer() http.Handler {
 	store := service.NewMemoryStore()
 	hub := realtime.NewHub()
-	return NewRouter(store, service.NewCallService(store, hub), hub)
+	return NewRouter(store, service.NewCallService(store, hub, fakeHTTPTokenIssuer{}), hub)
+}
+
+type fakeHTTPTokenIssuer struct{}
+
+func (fakeHTTPTokenIssuer) IssueRoomCredentials(roomID string, user domain.User) (domain.RoomCredentials, error) {
+	return domain.RoomCredentials{RoomID: roomID, URL: "ws://livekit.test", Token: "token_" + user.ID}, nil
 }
 
 func TestHealth(t *testing.T) {
@@ -46,6 +53,16 @@ func TestAnonymousSession(t *testing.T) {
 
 func TestCreateCallRequiresAuth(t *testing.T) {
 	req := httptest.NewRequest(http.MethodPost, "/api/calls", bytes.NewBufferString(`{"target":"12345678"}`))
+	rec := httptest.NewRecorder()
+	testServer().ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("expected 401, got %d", rec.Code)
+	}
+}
+
+func TestAcceptCallRequiresAuth(t *testing.T) {
+	req := httptest.NewRequest(http.MethodPost, "/api/calls/call_1/accept", nil)
 	rec := httptest.NewRecorder()
 	testServer().ServeHTTP(rec, req)
 

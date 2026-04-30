@@ -20,6 +20,7 @@ type CallStatus string
 
 const (
 	CallStatusRinging     CallStatus = "ringing"
+	CallStatusAccepted    CallStatus = "accepted"
 	CallStatusUnavailable CallStatus = "unavailable"
 )
 
@@ -35,4 +36,10 @@ type Call struct {
 type Event struct {
 	Type string `json:"type"`
 	Data any    `json:"data,omitempty"`
+}
+
+type RoomCredentials struct {
+	RoomID string `json:"roomId"`
+	URL    string `json:"url"`
+	Token  string `json:"token"`
 }

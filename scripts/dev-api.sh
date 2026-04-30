@@ -1,4 +1,5 @@
 #!/usr/bin/env sh
 set -eu
 
-ADDR="${ADDR:-:8080}" go run ./apps/api/cmd/api
+cd "$(dirname "$0")/../apps/api"
+ADDR="${ADDR:-:8080}" go run ./cmd/api

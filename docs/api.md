@@ -32,6 +32,24 @@ Request:
 }
 ```
 
+### `POST /api/calls/{callId}/accept`
+
+Accepts an incoming call. The authenticated user must be the callee.
+
+Response:
+
+```json
+{
+  "room": {
+    "roomId": "room_...",
+    "url": "ws://localhost:7880",
+    "token": "..."
+  }
+}
+```
+
+The caller receives a `call.accepted` WebSocket event with its own room token.
+
 Response:
 
 ```json
@@ -54,6 +72,7 @@ Server events:
 
 - `presence.online`
 - `call.incoming`
+- `call.accepted`
 - `call.unavailable`
 
 Client events:

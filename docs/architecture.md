@@ -44,7 +44,7 @@ The first product scope is direct calls between two participants. The domain mod
 10. On accept, backend issues LiveKit room tokens for both participants.
 11. Clients connect to LiveKit and publish/subscribe to audio/video tracks.
 
-The current demo implements steps 1-8 with an in-memory store. LiveKit token issuing and real media transport are the next block.
+The current demo implements the first complete LiveKit-oriented path with an in-memory store: anonymous identity, online presence, call request, incoming call event, call accept, token issuing, and browser-side LiveKit room connection. Persistence, Redis fan-out, and production LiveKit room administration are still later blocks.
 
 ## Scalability Model
 
@@ -62,7 +62,7 @@ For thousands of simultaneous calls:
 
 ```text
 apps/
-  api/     Go backend
+  api/     Go backend and its own Go module
   web/     React frontend
 deploy/   local and production deployment assets
 docs/     architecture and API notes

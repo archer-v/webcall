@@ -86,6 +86,26 @@ func (s *MemoryStore) SaveCall(call domain.Call) {
 	s.calls[call.ID] = call
 }
 
+func (s *MemoryStore) CallByID(id string) (domain.Call, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	call, ok := s.calls[id]
+	return call, ok
+}
+
+func (s *MemoryStore) UpdateCall(call domain.Call) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.calls[call.ID] = call
+}
+
+func (s *MemoryStore) UserByID(id string) (domain.User, bool) {
+	s.mu.RLock()
+	defer s.mu.RUnlock()
+	user, ok := s.users[id]
+	return user, ok
+}
+
 func (s *MemoryStore) nextNumericID() string {
 	for {
 		id := fmt.Sprintf("%08d", 10000000+int(time.Now().UnixNano()%89999999))

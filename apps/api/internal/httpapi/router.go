@@ -29,6 +29,7 @@ func NewRouter(store *service.MemoryStore, calls *service.CallService, hub *real
 	r.Get("/healthz", api.health)
 	r.Post("/api/sessions/anonymous", api.createAnonymousSession)
 	r.Post("/api/calls", api.createCall)
+	r.Post("/api/calls/{callID}/accept", api.acceptCall)
 	r.Get("/ws", api.websocket)
 	return r
 }
@@ -75,6 +76,37 @@ func (r *Router) createCall(w http.ResponseWriter, req *http.Request) {
 		return
 	}
 	writeJSON(w, http.StatusCreated, call)
+}
+
+func (r *Router) acceptCall(w http.ResponseWriter, req *http.Request) {
+	user, ok := r.authenticate(req)
+	if !ok {
+		writeError(w, http.StatusUnauthorized, "unauthorized")
+		return
+	}
+
+	credentials, err := r.calls.AcceptCall(user, chi.URLParam(req, "callID"))
+	if errors.Is(err, service.ErrCallNotFound) {
+		writeError(w, http.StatusNotFound, "call_not_found")
+		return
+	}
+	if errors.Is(err, service.ErrCallForbidden) {
+		writeError(w, http.StatusForbidden, "call_forbidden")
+		return
+	}
+	if errors.Is(err, service.ErrCallNotRinging) {
+		writeError(w, http.StatusConflict, "call_not_ringing")
+		return
+	}
+	if errors.Is(err, service.ErrUserUnavailable) {
+		writeError(w, http.StatusConflict, "user_unavailable")
+		return
+	}
+	if err != nil {
+		writeError(w, http.StatusInternalServerError, "call_accept_failed")
+		return
+	}
+	writeJSON(w, http.StatusOK, map[string]domain.RoomCredentials{"room": credentials})
 }
 
 func (r *Router) websocket(w http.ResponseWriter, req *http.Request) {
