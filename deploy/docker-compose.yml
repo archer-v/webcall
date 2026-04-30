@@ -1,4 +1,17 @@
 services:
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - livekit
+    ports:
+      - "${DEV_HTTP_PORT:-8088}:80"
+      - "${DEV_HTTPS_PORT:-443}:443"
+    extra_hosts:
+      - "host.docker.internal:host-gateway"
+    volumes:
+      - ./nginx/dev.conf:/etc/nginx/conf.d/default.conf:ro
+      - ./certs:/etc/nginx/certs:ro
+
   postgres:
     image: postgres:16-alpine
     environment:
@@ -16,8 +29,8 @@ services:
       - "6380:6379"
 
   livekit:
-    image: livekit/livekit-server:v1.8
-    command: --config /etc/livekit.yaml
+    image: livekit/livekit-server:v1.9.12
+    command: --config /etc/livekit.yaml --node-ip ${LIVEKIT_NODE_IP:-127.0.0.1}
     ports:
       - "7880:7880"
       - "7881:7881"

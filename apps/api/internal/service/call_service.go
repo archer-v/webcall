@@ -32,12 +32,14 @@ func (s *CallService) CreateCall(caller domain.User, target string) (domain.Call
 	}
 
 	call := domain.Call{
-		ID:        "call_" + randomHex(8),
-		RoomID:    "room_" + randomHex(8),
-		CallerID:  caller.ID,
-		CalleeID:  callee.ID,
-		Status:    domain.CallStatusRinging,
-		CreatedAt: time.Now().UTC(),
+		ID:              "call_" + randomHex(8),
+		RoomID:          "room_" + randomHex(8),
+		CallerID:        caller.ID,
+		CallerNumericID: caller.NumericID,
+		CalleeID:        callee.ID,
+		CalleeNumericID: callee.NumericID,
+		Status:          domain.CallStatusRinging,
+		CreatedAt:       time.Now().UTC(),
 	}
 	s.store.SaveCall(call)
 	s.hub.Send(callee.ID, domain.Event{
@@ -83,9 +85,39 @@ func (s *CallService) AcceptCall(callee domain.User, callID string) (domain.Room
 	s.hub.Send(caller.ID, domain.Event{
 		Type: "call.accepted",
 		Data: map[string]any{
-			"callId": call.ID,
-			"room":   callerCredentials,
+			"callId":          call.ID,
+			"room":            callerCredentials,
+			"calleeNumericId": call.CalleeNumericID,
 		},
 	})
 	return calleeCredentials, nil
+}
+
+func (s *CallService) EndCall(user domain.User, callID string) (domain.Call, error) {
+	call, ok := s.store.CallByID(callID)
+	if !ok {
+		return domain.Call{}, ErrCallNotFound
+	}
+	if call.CallerID != user.ID && call.CalleeID != user.ID {
+		return domain.Call{}, ErrCallForbidden
+	}
+
+	call.Status = domain.CallStatusEnded
+	s.store.UpdateCall(call)
+
+	peerID := call.CalleeID
+	if user.ID == call.CalleeID {
+		peerID = call.CallerID
+	}
+	s.hub.Send(peerID, domain.Event{
+		Type: "call.ended",
+		Data: map[string]any{
+			"callId":          call.ID,
+			"roomId":          call.RoomID,
+			"endedBy":         user.ID,
+			"callerNumericId": call.CallerNumericID,
+			"calleeNumericId": call.CalleeNumericID,
+		},
+	})
+	return call, nil
 }

@@ -18,6 +18,7 @@ The first product scope is direct calls between two participants. The domain mod
 - coturn will be used as STUN/TURN infrastructure.
 - Users can be anonymous or registered.
 - Calls are addressed by numeric ID first, email optionally for registered users.
+- Local network development uses stable DNS names (`webcall.test`, `livekit.webcall.test`, and optional node names such as `dev1.webcall.test` / `livekit-dev1.webcall.test`) behind an HTTPS nginx gateway. Developer devices trust a local development CA; IP addresses are handled only by LAN DNS/hosts records and are not embedded into frontend code.
 
 ## Logical Components
 
@@ -27,6 +28,7 @@ The first product scope is direct calls between two participants. The domain mod
 - Call service: validates target availability, creates rooms, tracks call lifecycle.
 - Identity service: anonymous sessions now, registered users later.
 - LiveKit: WebRTC rooms, media transport, reconnect behavior, future conference support.
+- Dev HTTPS gateway: nginx terminates local TLS for the web app and LiveKit WSS endpoint.
 - Redis: presence and cross-instance realtime delivery.
 - PostgreSQL: durable application state.
 

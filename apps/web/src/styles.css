@@ -101,6 +101,10 @@ p {
   background: #fff8e8;
 }
 
+.incoming.ringing {
+  animation: incoming-pulse 1.15s ease-in-out infinite;
+}
+
 .incoming div {
   display: grid;
   gap: 4px;
@@ -126,6 +130,19 @@ p {
   color: #ffffff;
   background: #147461;
   cursor: pointer;
+}
+
+@keyframes incoming-pulse {
+  0%,
+  100% {
+    border-color: #f0c46f;
+    box-shadow: 0 0 0 0 rgba(198, 135, 20, 0.28);
+  }
+
+  50% {
+    border-color: #d08800;
+    box-shadow: 0 0 0 6px rgba(198, 135, 20, 0.12);
+  }
 }
 
 .callbar {

@@ -21,16 +21,19 @@ type CallStatus string
 const (
 	CallStatusRinging     CallStatus = "ringing"
 	CallStatusAccepted    CallStatus = "accepted"
+	CallStatusEnded       CallStatus = "ended"
 	CallStatusUnavailable CallStatus = "unavailable"
 )
 
 type Call struct {
-	ID        string     `json:"callId"`
-	RoomID    string     `json:"roomId"`
-	CallerID  string     `json:"callerId"`
-	CalleeID  string     `json:"calleeId"`
-	Status    CallStatus `json:"status"`
-	CreatedAt time.Time  `json:"createdAt"`
+	ID              string     `json:"callId"`
+	RoomID          string     `json:"roomId"`
+	CallerID        string     `json:"callerId"`
+	CallerNumericID string     `json:"callerNumericId"`
+	CalleeID        string     `json:"calleeId"`
+	CalleeNumericID string     `json:"calleeNumericId"`
+	Status          CallStatus `json:"status"`
+	CreatedAt       time.Time  `json:"createdAt"`
 }
 
 type Event struct {

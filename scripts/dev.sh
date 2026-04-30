@@ -9,6 +9,19 @@ LOG_DIR="$STATE_DIR/logs"
 API_ADDR="${API_ADDR:-:8081}"
 WEB_PORT="${WEB_PORT:-5173}"
 
+detect_host_ip() {
+	if command -v hostname >/dev/null 2>&1; then
+		set -- $(hostname -I 2>/dev/null || true)
+		if [ "${1:-}" != "" ]; then
+			printf "%s" "$1"
+			return
+		fi
+	fi
+	printf "localhost"
+}
+
+DEV_HOST="${DEV_HOST:-$(detect_host_ip)}"
+
 api_url() {
 	case "$1" in
 		:*) printf "http://localhost%s" "$1" ;;
@@ -101,8 +114,8 @@ wait_until_stopped() {
 start() {
 	ensure_dirs
 	start_service api "cd '$ROOT_DIR/apps/api' && ADDR='$API_ADDR' LIVEKIT_URL='${LIVEKIT_URL:-ws://localhost:7880}' LIVEKIT_API_KEY='${LIVEKIT_API_KEY:-devkey}' LIVEKIT_API_SECRET='${LIVEKIT_API_SECRET:-devsecretdevsecretdevsecretdevsecret}' go run ./cmd/api"
-	start_service web "cd '$ROOT_DIR' && VITE_API_TARGET='$API_URL' npm --workspace apps/web run dev -- --port '$WEB_PORT'"
-	printf "\nweb: %s\napi: %s\n" "http://localhost:$WEB_PORT/" "$API_URL"
+	start_service web "cd '$ROOT_DIR' && VITE_API_TARGET='$API_URL' VITE_WEB_PORT='$WEB_PORT' npm --workspace apps/web run dev -- --port '$WEB_PORT' --host 0.0.0.0"
+	printf "\nweb local: %s\nweb LAN:   %s\napi:       %s\nlivekit default: %s\n" "http://localhost:$WEB_PORT/" "http://$DEV_HOST:$WEB_PORT/" "$API_URL" "${LIVEKIT_URL:-ws://localhost:7880}"
 }
 
 stop() {
