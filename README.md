@@ -110,6 +110,20 @@ Temporary browser-only workaround, useful when HTTPS is not configured:
 
 For production and realistic staging, replace the local CA with a certificate from a trusted public or private PKI.
 
+## Production Demo
+
+The repository includes a Docker Compose setup for a single-node demo deployment. It builds one application image containing the Go API and compiled React frontend, then starts nginx, LiveKit, Redis, and coturn.
+
+See [docs/production-demo.md](docs/production-demo.md).
+
+Short form:
+
+```sh
+cp deploy/prod.env.example deploy/prod.env
+# edit deploy/prod.env and add TLS files under deploy/prod/certs/
+npm run prod:up
+```
+
 ## Current Demo
 
 - Anonymous session creation.

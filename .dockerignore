@@ -1,0 +1,10 @@
+.git
+.dev
+.idea
+node_modules
+apps/web/dist
+apps/web/coverage
+apps/web/tsconfig.tsbuildinfo
+deploy/certs
+deploy/prod/certs
+*.log

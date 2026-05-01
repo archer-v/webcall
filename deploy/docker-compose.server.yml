@@ -1,0 +1,104 @@
+services:
+  app:
+    image: ${APP_IMAGE:-webcall-app:latest}
+    environment:
+      ADDR: :8080
+      STATIC_DIR: /app/static
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://call.serverdown.ru/livekit}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-prodkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-prodsecretprodsecretprodsecretprodsecret}
+    ports:
+      - "127.0.0.1:${APP_PORT:-18080}:8080"
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  livekit-config:
+    image: alpine:3.21
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-prodkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-prodsecretprodsecretprodsecretprodsecret}
+    command:
+      - sh
+      - -c
+      - |
+        cat > /config/livekit.yaml <<EOF
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 55000
+          port_range_end: 55100
+        keys:
+          $${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}
+        redis:
+          address: redis:6379
+        EOF
+    volumes:
+      - livekit_config:/config
+    restart: "no"
+
+  livekit:
+    image: livekit/livekit-server:v1.9.12
+    command: --config /etc/livekit/livekit.yaml --node-ip ${LIVEKIT_NODE_IP}
+    depends_on:
+      redis:
+        condition: service_started
+      livekit-config:
+        condition: service_completed_successfully
+    ports:
+      - "127.0.0.1:${LIVEKIT_HTTP_PORT:-17880}:7880"
+      - "${LIVEKIT_RTC_TCP_PORT:-7881}:7881"
+      - "${LIVEKIT_RTC_UDP_START:-55000}-${LIVEKIT_RTC_UDP_END:-55100}:55000-55100/udp"
+    volumes:
+      - livekit_config:/etc/livekit:ro
+    restart: unless-stopped
+
+  coturn-config:
+    image: alpine:3.21
+    environment:
+      TURN_USER: ${TURN_USER:-webcall}
+      TURN_PASSWORD: ${TURN_PASSWORD:-change-me-turn-password}
+      TURN_REALM: ${TURN_REALM:-call.serverdown.ru}
+    command:
+      - sh
+      - -c
+      - |
+        cat > /config/turnserver.conf <<EOF
+        listening-port=3478
+        fingerprint
+        lt-cred-mech
+        user=$${TURN_USER}:$${TURN_PASSWORD}
+        realm=$${TURN_REALM}
+        no-cli
+        no-tls
+        no-dtls
+        min-port=56000
+        max-port=56100
+        EOF
+    volumes:
+      - coturn_config:/config
+    restart: "no"
+
+  coturn:
+    image: coturn/coturn:4.6
+    command: -c /etc/coturn-generated/turnserver.conf
+    depends_on:
+      coturn-config:
+        condition: service_completed_successfully
+    ports:
+      - "${TURN_PORT:-3478}:3478"
+      - "${TURN_PORT:-3478}:3478/udp"
+      - "${TURN_RELAY_START:-56000}-${TURN_RELAY_END:-56100}:56000-56100/udp"
+    volumes:
+      - coturn_config:/etc/coturn-generated:ro
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  livekit_config:
+  coturn_config:

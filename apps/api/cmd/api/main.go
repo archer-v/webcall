@@ -24,7 +24,7 @@ func main() {
 
 	server := &http.Server{
 		Addr:              env("ADDR", ":8080"),
-		Handler:           httpapi.NewRouter(store, calls, hub),
+		Handler:           httpapi.NewRouterWithStatic(store, calls, hub, env("STATIC_DIR", "")),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
 

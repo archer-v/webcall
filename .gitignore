@@ -6,3 +6,6 @@ dist/
 .env.*
 .dev/
 deploy/certs/
+deploy/prod.env
+deploy/server.env
+deploy/prod/certs/

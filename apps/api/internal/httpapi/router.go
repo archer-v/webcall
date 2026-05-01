@@ -5,6 +5,9 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/go-chi/chi/v5"
 	"github.com/go-chi/chi/v5/middleware"
@@ -22,6 +25,10 @@ type Router struct {
 }
 
 func NewRouter(store *service.MemoryStore, calls *service.CallService, hub *realtime.Hub) http.Handler {
+	return NewRouterWithStatic(store, calls, hub, "")
+}
+
+func NewRouterWithStatic(store *service.MemoryStore, calls *service.CallService, hub *realtime.Hub, staticDir string) http.Handler {
 	api := &Router{store: store, calls: calls, hub: hub}
 	r := chi.NewRouter()
 	r.Use(middleware.RequestID)
@@ -35,7 +42,31 @@ func NewRouter(store *service.MemoryStore, calls *service.CallService, hub *real
 	r.Post("/api/calls/{callID}/end", api.endCall)
 	r.Post("/api/client-events", api.clientEvent)
 	r.Get("/ws", api.websocket)
+	if staticDir != "" {
+		r.NotFound(staticFallback(staticDir))
+	}
 	return r
+}
+
+func staticFallback(staticDir string) http.HandlerFunc {
+	fileServer := http.FileServer(http.Dir(staticDir))
+	return func(w http.ResponseWriter, req *http.Request) {
+		if req.Method != http.MethodGet && req.Method != http.MethodHead {
+			writeError(w, http.StatusNotFound, "not_found")
+			return
+		}
+		requestedPath := strings.TrimPrefix(filepath.Clean(req.URL.Path), string(filepath.Separator))
+		if requestedPath == "." || requestedPath == "" {
+			req.URL.Path = "/"
+			fileServer.ServeHTTP(w, req)
+			return
+		}
+		if _, err := os.Stat(filepath.Join(staticDir, requestedPath)); err == nil {
+			fileServer.ServeHTTP(w, req)
+			return
+		}
+		http.ServeFile(w, req, filepath.Join(staticDir, "index.html"))
+	}
 }
 
 func (r *Router) health(w http.ResponseWriter, _ *http.Request) {

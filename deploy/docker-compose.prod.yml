@@ -1,0 +1,119 @@
+services:
+  nginx:
+    image: nginx:1.27-alpine
+    depends_on:
+      - app
+      - livekit
+    ports:
+      - "${HTTP_PORT:-80}:80"
+      - "${HTTPS_PORT:-443}:443"
+    environment:
+      APP_DOMAIN: ${APP_DOMAIN:-webcall.example.com}
+      LIVEKIT_DOMAIN: ${LIVEKIT_DOMAIN:-livekit.webcall.example.com}
+    volumes:
+      - ./nginx/prod.conf.template:/etc/nginx/templates/default.conf.template:ro
+      - ./prod/certs:/etc/nginx/certs:ro
+    restart: unless-stopped
+
+  app:
+    build:
+      context: ..
+      dockerfile: deploy/app.Dockerfile
+    environment:
+      ADDR: :8080
+      STATIC_DIR: /app/static
+      LIVEKIT_URL: ${LIVEKIT_URL:-wss://livekit.webcall.example.com}
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-prodkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-prodsecretprodsecretprodsecretprodsecret}
+    restart: unless-stopped
+
+  redis:
+    image: redis:7-alpine
+    command: redis-server --appendonly yes
+    volumes:
+      - redis_data:/data
+    restart: unless-stopped
+
+  livekit-config:
+    image: alpine:3.21
+    environment:
+      LIVEKIT_API_KEY: ${LIVEKIT_API_KEY:-prodkey}
+      LIVEKIT_API_SECRET: ${LIVEKIT_API_SECRET:-prodsecretprodsecretprodsecretprodsecret}
+    command:
+      - sh
+      - -c
+      - |
+        cat > /config/livekit.yaml <<EOF
+        port: 7880
+        rtc:
+          tcp_port: 7881
+          port_range_start: 55000
+          port_range_end: 55100
+        keys:
+          $${LIVEKIT_API_KEY}: $${LIVEKIT_API_SECRET}
+        redis:
+          address: redis:6379
+        EOF
+    volumes:
+      - livekit_config:/config
+    restart: "no"
+
+  livekit:
+    image: livekit/livekit-server:v1.9.12
+    command: --config /etc/livekit/livekit.yaml --node-ip ${LIVEKIT_NODE_IP:-127.0.0.1}
+    depends_on:
+      redis:
+        condition: service_started
+      livekit-config:
+        condition: service_completed_successfully
+    ports:
+      - "${LIVEKIT_RTC_TCP_PORT:-7881}:7881"
+      - "${LIVEKIT_RTC_UDP_START:-55000}-${LIVEKIT_RTC_UDP_END:-55100}:55000-55100/udp"
+    volumes:
+      - livekit_config:/etc/livekit:ro
+    restart: unless-stopped
+
+  coturn-config:
+    image: alpine:3.21
+    environment:
+      TURN_USER: ${TURN_USER:-webcall}
+      TURN_PASSWORD: ${TURN_PASSWORD:-change-me-turn-password}
+      TURN_REALM: ${TURN_REALM:-webcall}
+    command:
+      - sh
+      - -c
+      - |
+        cat > /config/turnserver.conf <<EOF
+        listening-port=3478
+        fingerprint
+        lt-cred-mech
+        user=$${TURN_USER}:$${TURN_PASSWORD}
+        realm=$${TURN_REALM}
+        no-cli
+        no-tls
+        no-dtls
+        min-port=56000
+        max-port=56100
+        EOF
+    volumes:
+      - coturn_config:/config
+    restart: "no"
+
+  coturn:
+    image: coturn/coturn:4.6
+    command: -c /etc/coturn-generated/turnserver.conf
+    depends_on:
+      coturn-config:
+        condition: service_completed_successfully
+    ports:
+      - "${TURN_PORT:-3478}:3478"
+      - "${TURN_PORT:-3478}:3478/udp"
+      - "${TURN_RELAY_START:-56000}-${TURN_RELAY_END:-56100}:56000-56100/udp"
+    volumes:
+      - coturn_config:/etc/coturn-generated:ro
+    restart: unless-stopped
+
+volumes:
+  redis_data:
+  livekit_config:
+  coturn_config:
