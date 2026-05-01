@@ -1,7 +1,7 @@
 import React from "react";
-import { Mic, MicOff, Phone, PhoneOff, Video, Wifi } from "lucide-react";
+import { Bug, Expand, Eye, EyeOff, MessageSquare, Mic, MicOff, Phone, PhoneOff, Send, Volume2, VolumeX, Video, VideoOff, Wifi } from "lucide-react";
 import { createLocalAudioTrack, createLocalVideoTrack, Room, RoomEvent, Track } from "livekit-client";
-import type { LocalTrack, RemoteTrack } from "livekit-client";
+import type { LocalTrack, Participant, RemoteParticipant, RemoteTrack, TrackPublication } from "livekit-client";
 
 type Session = {
   userId: string;
@@ -35,6 +35,14 @@ type IncomingCall = {
   callerNumericId: string;
 };
 
+type ChatMessage = {
+  id: string;
+  senderNumericId: string;
+  text: string;
+  timestamp: string;
+  local: boolean;
+};
+
 type RingHandle = {
   context: AudioContext;
   timer: ReturnType<typeof setInterval>;
@@ -52,17 +60,29 @@ export function App() {
   const [incomingCall, setIncomingCall] = React.useState<IncomingCall | null>(null);
   const [callState, setCallState] = React.useState("idle");
   const [mediaError, setMediaError] = React.useState("");
+  const [callNotice, setCallNotice] = React.useState("");
   const [room, setRoom] = React.useState<Room | null>(null);
+  const [isMicEnabled, setIsMicEnabled] = React.useState(true);
+  const [isCameraEnabled, setIsCameraEnabled] = React.useState(true);
+  const [isLocalPreviewVisible, setIsLocalPreviewVisible] = React.useState(true);
+  const [isSpeakerEnabled, setIsSpeakerEnabled] = React.useState(true);
+  const [remoteMediaState, setRemoteMediaState] = React.useState({ audio: true, video: true });
+  const [localMediaNotice, setLocalMediaNotice] = React.useState("");
+  const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([]);
+  const [chatText, setChatText] = React.useState("");
+  const [isDebugOpen, setIsDebugOpen] = React.useState(false);
   const joiningRef = React.useRef(false);
   const roomRef = React.useRef<Room | null>(null);
   const sessionRef = React.useRef<Session | null>(null);
   const activeCallIDRef = React.useRef("");
   const activeRoomIDRef = React.useRef("");
   const localTracksRef = React.useRef<LocalTrack[]>([]);
+  const mediaPrefsRef = React.useRef({ audio: true, video: true });
   const clientIDRef = React.useRef(getClientID());
   const activePeerNumericIDRef = React.useRef("");
   const ringtoneRef = React.useRef<RingHandle | null>(null);
   const localVideoRef = React.useRef<HTMLVideoElement | null>(null);
+  const stageRef = React.useRef<HTMLDivElement | null>(null);
   const remoteMediaRef = React.useRef<HTMLDivElement | null>(null);
 
   React.useEffect(() => {
@@ -123,6 +143,8 @@ export function App() {
   async function startCall() {
     if (!session || !target.trim()) return;
     const targetValue = target.trim();
+    setCallNotice("");
+    setMediaError("");
     setCallState("ringing");
     activePeerNumericIDRef.current = targetValue;
     const response = await fetch("/api/calls", {
@@ -142,6 +164,7 @@ export function App() {
     pushEvent({ type: response.ok ? "call.created" : "call.failed", callId: data.callId, roomId: data.roomId, data });
     if (!response.ok) {
       setCallState("idle");
+      setCallNotice(response.status === 409 ? "Абонент не в сети или номер не существует." : "Не удалось начать звонок.");
     }
   }
 
@@ -192,6 +215,24 @@ export function App() {
         pushEvent({ type: "livekit.track.unsubscribed", callId: callID, roomId: credentials.roomId, data: { kind: track.kind, source: track.source } });
         track.detach().forEach((element) => element.remove());
       });
+      nextRoom.on(RoomEvent.TrackMuted, (publication: TrackPublication, participant: Participant) => {
+        handleRemoteMuteState(publication, participant, true);
+      });
+      nextRoom.on(RoomEvent.TrackUnmuted, (publication: TrackPublication, participant: Participant) => {
+        handleRemoteMuteState(publication, participant, false);
+      });
+      nextRoom.on(RoomEvent.DataReceived, (payload: Uint8Array, participant?: RemoteParticipant, _kind?: unknown, topic?: string) => {
+        if (topic !== "room-chat") return;
+        const message = decodeChatMessage(payload);
+        if (!message) return;
+        pushEvent({
+          type: "chat.message.received",
+          callId: callID,
+          roomId: credentials.roomId,
+          data: { senderIdentity: participant?.identity, senderNumericId: message.senderNumericId },
+        });
+        setChatMessages((current) => [...current, { ...message, local: false }].slice(-100));
+      });
       nextRoom.on(RoomEvent.Disconnected, (reason) => {
         pushEvent({ type: "livekit.disconnected", callId: activeCallIDRef.current, roomId: activeRoomIDRef.current, data: { reason } });
         setCallState("idle");
@@ -221,16 +262,12 @@ export function App() {
   }
 
   async function publishLocalMedia(activeRoom: Room, callID: string, roomID: string) {
-    await publishTrack(activeRoom, callID, roomID, "audio", async () => createLocalAudioTrack());
-    await publishTrack(activeRoom, callID, roomID, "video", async () =>
-      createLocalVideoTrack({
-        resolution: {
-          width: 640,
-          height: 360,
-          frameRate: 24,
-        },
-      }),
-    );
+    if (mediaPrefsRef.current.audio) {
+      await publishTrack(activeRoom, callID, roomID, "audio", async () => createLocalAudioTrack());
+    }
+    if (mediaPrefsRef.current.video) {
+      await publishTrack(activeRoom, callID, roomID, "video", createVideoTrack);
+    }
   }
 
   async function publishTrack(activeRoom: Room, callID: string, roomID: string, name: "audio" | "video", createTrack: () => Promise<LocalTrack>) {
@@ -245,6 +282,7 @@ export function App() {
       pushEvent({ type: `livekit.${name}.publish.ok`, callId: callID, roomId: roomID, data: { kind: track.kind, source: track.source, mediaStreamTrackId: track.mediaStreamTrack.id } });
     } catch (error) {
       const message = errorMessage(error);
+      setLocalMediaNotice(mediaAccessMessage(name, error));
       setMediaError((current) => [current, `${name}: ${message}`].filter(Boolean).join("; "));
       pushEvent({ type: `livekit.${name}.publish.failed`, callId: callID, roomId: roomID, data: { message } });
     }
@@ -269,6 +307,117 @@ export function App() {
     }
   }
 
+  async function toggleMicrophone() {
+    const activeRoom = roomRef.current;
+    if (!activeRoom) return;
+    const nextEnabled = !isMicEnabled;
+    mediaPrefsRef.current.audio = nextEnabled;
+    setIsMicEnabled(nextEnabled);
+    try {
+      const publication = await activeRoom.localParticipant.setMicrophoneEnabled(nextEnabled);
+      const track = publication?.track;
+      if (track && !localTracksRef.current.includes(track)) {
+        localTracksRef.current = [...localTracksRef.current, track];
+      }
+      pushEvent({ type: "media.microphone.toggled", data: { enabled: nextEnabled } });
+    } catch (error) {
+      mediaPrefsRef.current.audio = !nextEnabled;
+      setIsMicEnabled(!nextEnabled);
+      setMediaError(`microphone: ${errorMessage(error)}`);
+      pushEvent({ type: "media.microphone.toggle.failed", data: { enabled: nextEnabled, message: errorMessage(error) } });
+    }
+  }
+
+  async function toggleCamera() {
+    const activeRoom = roomRef.current;
+    if (!activeRoom) return;
+    const nextEnabled = !isCameraEnabled;
+    mediaPrefsRef.current.video = nextEnabled;
+    setIsCameraEnabled(nextEnabled);
+    try {
+      const publication = await activeRoom.localParticipant.setCameraEnabled(nextEnabled, {
+        resolution: {
+          width: 640,
+          height: 360,
+          frameRate: 24,
+        },
+      });
+      const track = publication?.track;
+      if (track) {
+        if (!localTracksRef.current.includes(track)) {
+          localTracksRef.current = [...localTracksRef.current, track];
+        }
+        attachLocalTrack(track);
+      }
+      if (!nextEnabled && localVideoRef.current) {
+        localVideoRef.current.srcObject = null;
+      }
+      pushEvent({ type: "media.camera.toggled", data: { enabled: nextEnabled } });
+    } catch (error) {
+      mediaPrefsRef.current.video = !nextEnabled;
+      setIsCameraEnabled(!nextEnabled);
+      setLocalMediaNotice(mediaAccessMessage("video", error));
+      setMediaError(`camera: ${errorMessage(error)}`);
+      pushEvent({ type: "media.camera.toggle.failed", data: { enabled: nextEnabled, message: errorMessage(error) } });
+    }
+  }
+
+  function toggleLocalPreview() {
+    setIsLocalPreviewVisible((current) => !current);
+  }
+
+  function toggleSpeaker() {
+    const nextEnabled = !isSpeakerEnabled;
+    setIsSpeakerEnabled(nextEnabled);
+    setRemoteElementsMuted(!nextEnabled);
+    pushEvent({ type: "media.speaker.toggled", data: { enabled: nextEnabled } });
+  }
+
+  async function enterFullscreen() {
+    const stage = stageRef.current;
+    if (!stage) return;
+    try {
+      if (document.fullscreenElement) {
+        await document.exitFullscreen();
+      } else {
+        await stage.requestFullscreen();
+      }
+      pushEvent({ type: "ui.fullscreen.toggled" });
+    } catch (error) {
+      setMediaError(`fullscreen: ${errorMessage(error)}`);
+      pushEvent({ type: "ui.fullscreen.failed", data: { message: errorMessage(error) } });
+    }
+  }
+
+  async function sendChatMessage(event?: React.FormEvent<HTMLFormElement>) {
+    event?.preventDefault();
+    const activeRoom = roomRef.current;
+    const activeSession = sessionRef.current;
+    const text = chatText.trim();
+    if (!activeRoom || !activeSession || !text) return;
+
+    const message: ChatMessage = {
+      id: createClientID(),
+      senderNumericId: activeSession.numericId,
+      text,
+      timestamp: new Date().toISOString(),
+      local: true,
+    };
+
+    setChatText("");
+    setChatMessages((current) => [...current, message].slice(-100));
+    try {
+      await activeRoom.localParticipant.publishData(encodeChatMessage(message), {
+        reliable: true,
+        topic: "room-chat",
+      });
+      pushEvent({ type: "chat.message.sent", data: { messageId: message.id } });
+    } catch (error) {
+      setMediaError(`chat: ${errorMessage(error)}`);
+      pushEvent({ type: "chat.message.failed", data: { messageId: message.id, message: errorMessage(error) } });
+    }
+  }
+
   function cleanupCall() {
     roomRef.current?.disconnect();
     joiningRef.current = false;
@@ -282,6 +431,7 @@ export function App() {
     activePeerNumericIDRef.current = "";
     stopLocalTracks();
     clearRemoteMedia();
+    setRemoteMediaState({ audio: true, video: true });
   }
 
   function attachLocalTrack(track: LocalTrack) {
@@ -304,10 +454,29 @@ export function App() {
     if (!container) return;
     const element = track.attach();
     element.autoplay = true;
+    element.muted = !isSpeakerEnabled;
     if (element instanceof HTMLVideoElement) {
       element.playsInline = true;
     }
     container.appendChild(element);
+  }
+
+  function handleRemoteMuteState(publication: TrackPublication, participant: Participant, muted: boolean) {
+    if (participant.identity === roomRef.current?.localParticipant.identity) return;
+    if (publication.kind === Track.Kind.Audio) {
+      setRemoteMediaState((current) => ({ ...current, audio: !muted }));
+    }
+    if (publication.kind === Track.Kind.Video) {
+      setRemoteMediaState((current) => ({ ...current, video: !muted }));
+    }
+    pushEvent({ type: muted ? "remote.track.muted" : "remote.track.unmuted", data: { kind: publication.kind, participantIdentity: participant.identity } });
+  }
+
+  function setRemoteElementsMuted(muted: boolean) {
+    const elements = remoteMediaRef.current?.querySelectorAll<HTMLMediaElement>("audio, video") ?? [];
+    elements.forEach((element) => {
+      element.muted = muted;
+    });
   }
 
   function clearRemoteMedia() {
@@ -386,15 +555,34 @@ export function App() {
           </button>
         </div>
 
-        <div className="stage">
-          <div className="video-tile local">
-            <video ref={localVideoRef} autoPlay muted playsInline />
-            <span>
-              <Video size={18} />
-              Локальное видео
-            </span>
-          </div>
+        {callNotice ? <p className="notice">{callNotice}</p> : null}
+
+        <div className={`stage ${isLocalPreviewVisible ? "" : "local-hidden"}`} ref={stageRef}>
+          <button className="fullscreen-button" onClick={() => void enterFullscreen()} disabled={!room} title="На весь экран" aria-label="На весь экран">
+            <Expand size={18} />
+          </button>
+          {isLocalPreviewVisible ? (
+            <div className="video-tile local">
+              <video ref={localVideoRef} autoPlay muted playsInline />
+              <span>
+                <Video size={18} />
+                Локальное видео
+              </span>
+            </div>
+          ) : null}
           <div className="video-tile remote" ref={remoteMediaRef}>
+            <div className="remote-status">
+              {!remoteMediaState.audio ? (
+                <span title="Абонент отключил микрофон">
+                  <MicOff size={18} />
+                </span>
+              ) : null}
+              {!remoteMediaState.video ? (
+                <span title="Абонент отключил камеру">
+                  <VideoOff size={18} />
+                </span>
+              ) : null}
+            </div>
             <span>
               <Video size={18} />
               Видео абонента
@@ -402,11 +590,27 @@ export function App() {
           </div>
         </div>
 
+        {localMediaNotice ? <p className="notice">{localMediaNotice}</p> : null}
+
         <div className="controls">
           <span className={`call-state ${callState}`}>
             {callState === "active" ? <Mic size={16} /> : <MicOff size={16} />}
             {callState}
           </span>
+          <div className="media-controls">
+            <button className="secondary icon-only" onClick={() => void toggleMicrophone()} disabled={!room} title={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"} aria-label={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"}>
+              {isMicEnabled ? <Mic size={18} /> : <MicOff size={18} />}
+            </button>
+            <button className="secondary icon-only" onClick={() => void toggleCamera()} disabled={!room} title={isCameraEnabled ? "Выключить камеру" : "Включить камеру"} aria-label={isCameraEnabled ? "Выключить камеру" : "Включить камеру"}>
+              {isCameraEnabled ? <Video size={18} /> : <VideoOff size={18} />}
+            </button>
+            <button className="secondary icon-only" onClick={toggleLocalPreview} title={isLocalPreviewVisible ? "Скрыть свое видео" : "Показать свое видео"} aria-label={isLocalPreviewVisible ? "Скрыть свое видео" : "Показать свое видео"}>
+              {isLocalPreviewVisible ? <EyeOff size={18} /> : <Eye size={18} />}
+            </button>
+            <button className="secondary icon-only" onClick={toggleSpeaker} disabled={!room} title={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"} aria-label={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"}>
+              {isSpeakerEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+            </button>
+          </div>
           <button onClick={() => void hangup()} disabled={callState === "idle"}>
             <PhoneOff size={18} />
             Завершить
@@ -415,15 +619,89 @@ export function App() {
 
         {mediaError ? <p className="error">{mediaError}</p> : null}
 
-        <section className="events" aria-label="События">
-          {events.length === 0 ? <p>События звонков появятся здесь.</p> : null}
-          {events.map((event, index) => (
-            <pre key={index}>{JSON.stringify(event, null, 2)}</pre>
-          ))}
+        <section className="chat" aria-label="Чат комнаты">
+          <header>
+            <MessageSquare size={18} />
+            <span>Чат комнаты</span>
+          </header>
+          <div className="chat-messages">
+            {chatMessages.length === 0 ? <p>Сообщения появятся здесь.</p> : null}
+            {chatMessages.map((message) => (
+              <article className={message.local ? "local" : ""} key={message.id}>
+                <span>{message.local ? "Вы" : message.senderNumericId}</span>
+                <p>{message.text}</p>
+              </article>
+            ))}
+          </div>
+          <form className="chat-form" onSubmit={(event) => void sendChatMessage(event)}>
+            <input
+              aria-label="Сообщение в чат"
+              value={chatText}
+              onChange={(event) => setChatText(event.target.value)}
+              placeholder="Сообщение"
+              disabled={!room}
+            />
+            <button disabled={!room || !chatText.trim()}>
+              <Send size={18} />
+              Отправить
+            </button>
+          </form>
         </section>
+
+        <details className="events" open={isDebugOpen} onToggle={(event) => setIsDebugOpen(event.currentTarget.open)}>
+          <summary>
+            <Bug size={18} />
+            Отладочный лог
+          </summary>
+          <div className="event-list">
+            {events.length === 0 ? <p>События звонков появятся здесь.</p> : null}
+            {events.map((event, index) => (
+              <pre key={index}>{JSON.stringify(event, null, 2)}</pre>
+            ))}
+          </div>
+        </details>
       </section>
     </main>
   );
+}
+
+function createVideoTrack() {
+  return createLocalVideoTrack({
+    resolution: {
+      width: 640,
+      height: 360,
+      frameRate: 24,
+    },
+  });
+}
+
+function encodeChatMessage(message: ChatMessage): Uint8Array {
+  return new TextEncoder().encode(
+    JSON.stringify({
+      id: message.id,
+      senderNumericId: message.senderNumericId,
+      text: message.text,
+      timestamp: message.timestamp,
+    }),
+  );
+}
+
+function decodeChatMessage(payload: Uint8Array): ChatMessage | null {
+  try {
+    const parsed = JSON.parse(new TextDecoder().decode(payload)) as Partial<ChatMessage>;
+    if (!parsed.id || !parsed.senderNumericId || !parsed.text || !parsed.timestamp) {
+      return null;
+    }
+    return {
+      id: parsed.id,
+      senderNumericId: parsed.senderNumericId,
+      text: parsed.text,
+      timestamp: parsed.timestamp,
+      local: false,
+    };
+  } catch {
+    return null;
+  }
 }
 
 function startRingtone(ringtoneRef: React.MutableRefObject<RingHandle | null>) {
@@ -525,6 +803,23 @@ async function withTimeout<T>(promise: Promise<T>, timeoutMs: number, message: s
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
+}
+
+function mediaAccessMessage(kind: "audio" | "video", error: unknown): string {
+  if (!(error instanceof Error)) {
+    return kind === "video" ? "Не удалось включить камеру." : "Не удалось включить микрофон.";
+  }
+
+  if (error.name === "NotAllowedError" || error.name === "PermissionDeniedError") {
+    return kind === "video" ? "Доступ к камере запрещен в браузере." : "Доступ к микрофону запрещен в браузере.";
+  }
+  if (error.name === "NotFoundError" || error.name === "DevicesNotFoundError") {
+    return kind === "video" ? "Камера не найдена на устройстве." : "Микрофон не найден на устройстве.";
+  }
+  if (error.name === "NotReadableError" || error.name === "TrackStartError") {
+    return kind === "video" ? "Камера занята другим приложением или браузером." : "Микрофон занят другим приложением или браузером.";
+  }
+  return kind === "video" ? "Не удалось включить камеру." : "Не удалось включить микрофон.";
 }
 
 function resolveLiveKitURL(rawURL: string): string {
