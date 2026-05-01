@@ -52,6 +52,8 @@ type AudioWindow = Window & {
   webkitAudioContext?: typeof AudioContext;
 };
 
+const SHOW_LOCAL_VIDEO_LABEL = false;
+
 export function App() {
   const [session, setSession] = React.useState<Session | null>(null);
   const [target, setTarget] = React.useState("");
@@ -65,11 +67,15 @@ export function App() {
   const [isMicEnabled, setIsMicEnabled] = React.useState(true);
   const [isCameraEnabled, setIsCameraEnabled] = React.useState(true);
   const [isLocalPreviewVisible, setIsLocalPreviewVisible] = React.useState(true);
+  const [hasLocalVideoTrack, setHasLocalVideoTrack] = React.useState(false);
   const [isSpeakerEnabled, setIsSpeakerEnabled] = React.useState(true);
   const [remoteMediaState, setRemoteMediaState] = React.useState({ audio: true, video: true });
   const [localMediaNotice, setLocalMediaNotice] = React.useState("");
   const [chatMessages, setChatMessages] = React.useState<ChatMessage[]>([]);
   const [chatText, setChatText] = React.useState("");
+  const [isChatOpen, setIsChatOpen] = React.useState(true);
+  const [unreadChatCount, setUnreadChatCount] = React.useState(0);
+  const [copyNotice, setCopyNotice] = React.useState("");
   const [isDebugOpen, setIsDebugOpen] = React.useState(false);
   const joiningRef = React.useRef(false);
   const roomRef = React.useRef<Room | null>(null);
@@ -81,6 +87,7 @@ export function App() {
   const clientIDRef = React.useRef(getClientID());
   const activePeerNumericIDRef = React.useRef("");
   const ringtoneRef = React.useRef<RingHandle | null>(null);
+  const isChatOpenRef = React.useRef(false);
   const localVideoRef = React.useRef<HTMLVideoElement | null>(null);
   const stageRef = React.useRef<HTMLDivElement | null>(null);
   const remoteMediaRef = React.useRef<HTMLDivElement | null>(null);
@@ -139,6 +146,27 @@ export function App() {
       roomRef.current?.disconnect();
     };
   }, []);
+
+  React.useEffect(() => {
+    isChatOpenRef.current = isChatOpen;
+    if (isChatOpen) {
+      setUnreadChatCount(0);
+    }
+  }, [isChatOpen]);
+
+  React.useEffect(() => {
+    if (!hasLocalVideoTrack || !isLocalPreviewVisible) return;
+    const videoTrack = localTracksRef.current.find((track) => track.kind === Track.Kind.Video);
+    if (videoTrack) {
+      attachLocalTrack(videoTrack);
+    }
+  }, [hasLocalVideoTrack, isLocalPreviewVisible]);
+
+  React.useEffect(() => {
+    if (!copyNotice) return undefined;
+    const timer = window.setTimeout(() => setCopyNotice(""), 1800);
+    return () => window.clearTimeout(timer);
+  }, [copyNotice]);
 
   async function startCall() {
     if (!session || !target.trim()) return;
@@ -232,6 +260,9 @@ export function App() {
           data: { senderIdentity: participant?.identity, senderNumericId: message.senderNumericId },
         });
         setChatMessages((current) => [...current, { ...message, local: false }].slice(-100));
+        if (!isChatOpenRef.current) {
+          setUnreadChatCount((current) => current + 1);
+        }
       });
       nextRoom.on(RoomEvent.Disconnected, (reason) => {
         pushEvent({ type: "livekit.disconnected", callId: activeCallIDRef.current, roomId: activeRoomIDRef.current, data: { reason } });
@@ -276,6 +307,9 @@ export function App() {
       assertMediaDevicesAvailable();
       const track = await withTimeout(createTrack(), 10_000, `${name} track create timeout`);
       localTracksRef.current = [...localTracksRef.current, track];
+      if (track.kind === Track.Kind.Video) {
+        setHasLocalVideoTrack(true);
+      }
       attachLocalTrack(track);
       pushEvent({ type: `livekit.${name}.publish.start`, callId: callID, roomId: roomID, data: { kind: track.kind, source: track.source, mediaStreamTrackId: track.mediaStreamTrack.id } });
       await activeRoom.localParticipant.publishTrack(track);
@@ -347,7 +381,11 @@ export function App() {
         if (!localTracksRef.current.includes(track)) {
           localTracksRef.current = [...localTracksRef.current, track];
         }
+        setHasLocalVideoTrack(true);
         attachLocalTrack(track);
+      }
+      if (!nextEnabled) {
+        setHasLocalVideoTrack(false);
       }
       if (!nextEnabled && localVideoRef.current) {
         localVideoRef.current.srcObject = null;
@@ -366,11 +404,28 @@ export function App() {
     setIsLocalPreviewVisible((current) => !current);
   }
 
+  function toggleChat() {
+    setIsChatOpen((current) => !current);
+  }
+
   function toggleSpeaker() {
     const nextEnabled = !isSpeakerEnabled;
     setIsSpeakerEnabled(nextEnabled);
     setRemoteElementsMuted(!nextEnabled);
     pushEvent({ type: "media.speaker.toggled", data: { enabled: nextEnabled } });
+  }
+
+  async function copyNumericID() {
+    const numericID = sessionRef.current?.numericId;
+    if (!numericID) return;
+    try {
+      await navigator.clipboard.writeText(numericID);
+      setCopyNotice("ID скопирован");
+      pushEvent({ type: "identity.copied" });
+    } catch (error) {
+      setCopyNotice("Не удалось скопировать ID");
+      pushEvent({ type: "identity.copy.failed", data: { message: errorMessage(error) } });
+    }
   }
 
   async function enterFullscreen() {
@@ -438,6 +493,7 @@ export function App() {
     if (track.kind === Track.Kind.Video && localVideoRef.current) {
       track.attach(localVideoRef.current);
       void localVideoRef.current.play();
+      setHasLocalVideoTrack(true);
       pushEvent({
         type: "local.video.attached",
         data: {
@@ -489,6 +545,7 @@ export function App() {
       track.stop();
     }
     localTracksRef.current = [];
+    setHasLocalVideoTrack(false);
     if (localVideoRef.current) {
       localVideoRef.current.srcObject = null;
     }
@@ -515,19 +572,23 @@ export function App() {
       <section className="panel">
         <header className="topbar">
           <div>
-            <h1>WebCall</h1>
-            <p>Быстрый звонок 1 на 1 по цифровому ID или email</p>
+            <h1>Быстрый звонок 1 на 1</h1>
+          </div>
+        </header>
+
+        <div className="identity">
+          <div className="identity-number">
+            <span>Ваш ID</span>
+            <button type="button" onClick={() => void copyNumericID()} disabled={!session} title="Скопировать ID">
+              {session?.numericId ?? "создается..."}
+            </button>
           </div>
           <span className={`status ${status}`}>
             <Wifi size={16} />
             {status}
           </span>
-        </header>
-
-        <div className="identity">
-          <span>Ваш ID</span>
-          <strong>{session?.numericId ?? "создается..."}</strong>
         </div>
+        {copyNotice ? <p className="copy-notice">{copyNotice}</p> : null}
 
         {incomingCall ? (
           <div className="incoming ringing">
@@ -557,96 +618,107 @@ export function App() {
 
         {callNotice ? <p className="notice">{callNotice}</p> : null}
 
-        <div className={`stage ${isLocalPreviewVisible ? "" : "local-hidden"}`} ref={stageRef}>
-          <button className="fullscreen-button" onClick={() => void enterFullscreen()} disabled={!room} title="На весь экран" aria-label="На весь экран">
-            <Expand size={18} />
-          </button>
-          {isLocalPreviewVisible ? (
-            <div className="video-tile local">
-              <video ref={localVideoRef} autoPlay muted playsInline />
-              <span>
-                <Video size={18} />
-                Локальное видео
+        <div className={`workarea ${isChatOpen ? "chat-open" : ""}`}>
+          <div className="video-area">
+            <div className="stage" ref={stageRef}>
+              <button className="fullscreen-button" onClick={() => void enterFullscreen()} disabled={!room} title="На весь экран" aria-label="На весь экран">
+                <Expand size={18} />
+              </button>
+              <div className="video-tile remote" ref={remoteMediaRef}>
+                <div className="remote-status">
+                  {!remoteMediaState.audio ? (
+                    <span title="Абонент отключил микрофон">
+                      <MicOff size={18} />
+                    </span>
+                  ) : null}
+                  {!remoteMediaState.video ? (
+                    <span title="Абонент отключил камеру">
+                      <VideoOff size={18} />
+                    </span>
+                  ) : null}
+                </div>
+                <span>
+                  <Video size={18} />
+                  Видео абонента
+                </span>
+              </div>
+              {hasLocalVideoTrack && isLocalPreviewVisible ? (
+                <div className="video-tile local-overlay">
+                  <video ref={localVideoRef} autoPlay muted playsInline />
+                  {SHOW_LOCAL_VIDEO_LABEL ? (
+                    <span>
+                      <Video size={18} />
+                      Локальное видео
+                    </span>
+                  ) : null}
+                  <button className="preview-toggle" onClick={toggleLocalPreview} title="Скрыть свое видео" aria-label="Скрыть свое видео">
+                    <EyeOff size={16} />
+                  </button>
+                </div>
+              ) : hasLocalVideoTrack ? (
+                <button className="preview-toggle preview-hidden" onClick={toggleLocalPreview} title="Показать свое видео" aria-label="Показать свое видео">
+                  <Eye size={16} />
+                </button>
+              ) : null}
+            </div>
+
+            {localMediaNotice ? <p className="notice">{localMediaNotice}</p> : null}
+
+            <div className="controls">
+              <span className={`call-state ${callState}`}>
+                {callState === "active" ? <Mic size={16} /> : <MicOff size={16} />}
+                {callState}
               </span>
+              <div className="media-controls">
+                <button className="secondary icon-only" onClick={() => void toggleMicrophone()} disabled={!room} title={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"} aria-label={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"}>
+                  {isMicEnabled ? <Mic size={18} /> : <MicOff size={18} />}
+                </button>
+                <button className="secondary icon-only" onClick={() => void toggleCamera()} disabled={!room} title={isCameraEnabled ? "Выключить камеру" : "Включить камеру"} aria-label={isCameraEnabled ? "Выключить камеру" : "Включить камеру"}>
+                  {isCameraEnabled ? <Video size={18} /> : <VideoOff size={18} />}
+                </button>
+                <button className="secondary icon-only" onClick={toggleSpeaker} disabled={!room} title={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"} aria-label={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"}>
+                  {isSpeakerEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
+                </button>
+              </div>
+              <button className="hangup-button" onClick={() => void hangup()} disabled={callState === "idle"}>
+                <PhoneOff size={18} />
+                <span className="button-label">Завершить</span>
+              </button>
             </div>
-          ) : null}
-          <div className="video-tile remote" ref={remoteMediaRef}>
-            <div className="remote-status">
-              {!remoteMediaState.audio ? (
-                <span title="Абонент отключил микрофон">
-                  <MicOff size={18} />
-                </span>
-              ) : null}
-              {!remoteMediaState.video ? (
-                <span title="Абонент отключил камеру">
-                  <VideoOff size={18} />
-                </span>
-              ) : null}
+          </div>
+
+          <section className={`chat ${isChatOpen ? "open" : "collapsed"}`} aria-label="Чат комнаты">
+            <button className="chat-toggle" type="button" onClick={toggleChat} aria-expanded={isChatOpen} title={isChatOpen ? "Свернуть чат" : "Открыть чат"} aria-label={isChatOpen ? "Свернуть чат" : "Открыть чат"}>
+              <MessageSquare size={19} />
+              {unreadChatCount > 0 ? <span className="chat-badge">{unreadChatCount > 9 ? "9+" : unreadChatCount}</span> : null}
+            </button>
+            <div className="chat-body">
+              <div className="chat-messages">
+                {chatMessages.length === 0 ? <p>Сообщения появятся здесь.</p> : null}
+                {chatMessages.map((message) => (
+                  <article className={message.local ? "local" : ""} key={message.id}>
+                    <span>{message.local ? "Вы" : message.senderNumericId}</span>
+                    <p>{message.text}</p>
+                  </article>
+                ))}
+              </div>
+              <form className="chat-form" onSubmit={(event) => void sendChatMessage(event)}>
+                <input
+                  aria-label="Сообщение в чат"
+                  value={chatText}
+                  onChange={(event) => setChatText(event.target.value)}
+                  placeholder="Сообщение"
+                  disabled={!room}
+                />
+                <button className="chat-send-button" disabled={!room || !chatText.trim()} title="Отправить" aria-label="Отправить">
+                  <Send size={18} />
+                </button>
+              </form>
             </div>
-            <span>
-              <Video size={18} />
-              Видео абонента
-            </span>
-          </div>
-        </div>
-
-        {localMediaNotice ? <p className="notice">{localMediaNotice}</p> : null}
-
-        <div className="controls">
-          <span className={`call-state ${callState}`}>
-            {callState === "active" ? <Mic size={16} /> : <MicOff size={16} />}
-            {callState}
-          </span>
-          <div className="media-controls">
-            <button className="secondary icon-only" onClick={() => void toggleMicrophone()} disabled={!room} title={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"} aria-label={isMicEnabled ? "Выключить микрофон" : "Включить микрофон"}>
-              {isMicEnabled ? <Mic size={18} /> : <MicOff size={18} />}
-            </button>
-            <button className="secondary icon-only" onClick={() => void toggleCamera()} disabled={!room} title={isCameraEnabled ? "Выключить камеру" : "Включить камеру"} aria-label={isCameraEnabled ? "Выключить камеру" : "Включить камеру"}>
-              {isCameraEnabled ? <Video size={18} /> : <VideoOff size={18} />}
-            </button>
-            <button className="secondary icon-only" onClick={toggleLocalPreview} title={isLocalPreviewVisible ? "Скрыть свое видео" : "Показать свое видео"} aria-label={isLocalPreviewVisible ? "Скрыть свое видео" : "Показать свое видео"}>
-              {isLocalPreviewVisible ? <EyeOff size={18} /> : <Eye size={18} />}
-            </button>
-            <button className="secondary icon-only" onClick={toggleSpeaker} disabled={!room} title={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"} aria-label={isSpeakerEnabled ? "Выключить динамик" : "Включить динамик"}>
-              {isSpeakerEnabled ? <Volume2 size={18} /> : <VolumeX size={18} />}
-            </button>
-          </div>
-          <button onClick={() => void hangup()} disabled={callState === "idle"}>
-            <PhoneOff size={18} />
-            Завершить
-          </button>
+          </section>
         </div>
 
         {mediaError ? <p className="error">{mediaError}</p> : null}
-
-        <section className="chat" aria-label="Чат комнаты">
-          <header>
-            <MessageSquare size={18} />
-            <span>Чат комнаты</span>
-          </header>
-          <div className="chat-messages">
-            {chatMessages.length === 0 ? <p>Сообщения появятся здесь.</p> : null}
-            {chatMessages.map((message) => (
-              <article className={message.local ? "local" : ""} key={message.id}>
-                <span>{message.local ? "Вы" : message.senderNumericId}</span>
-                <p>{message.text}</p>
-              </article>
-            ))}
-          </div>
-          <form className="chat-form" onSubmit={(event) => void sendChatMessage(event)}>
-            <input
-              aria-label="Сообщение в чат"
-              value={chatText}
-              onChange={(event) => setChatText(event.target.value)}
-              placeholder="Сообщение"
-              disabled={!room}
-            />
-            <button disabled={!room || !chatText.trim()}>
-              <Send size={18} />
-              Отправить
-            </button>
-          </form>
-        </section>
 
         <details className="events" open={isDebugOpen} onToggle={(event) => setIsDebugOpen(event.currentTarget.open)}>
           <summary>
